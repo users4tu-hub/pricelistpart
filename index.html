@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pricelist Sparepart</title>
+    <!-- Tailwind CSS untuk tampilan modern & responsif -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PapaParse untuk membaca file CSV / Google Sheets secara otomatis -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        /* Kustomisasi scrollbar halus */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-blue-700 text-white shadow-md sticky top-0 z-20">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div>
+                <h1 class="text-xl md:text-2xl font-bold tracking-tight">Katalog & Pricelist Part</h1>
+                <p class="text-blue-100 text-xs md:text-sm" id="statusText">Memuat data pricelist...</p>
+            </div>
+            
+            <!-- Kotak Pencarian Instan -->
+            <div class="relative w-full md:w-96">
+                <input 
+                    type="text" 
+                    id="searchInput" 
+                    placeholder="Cari Part Number, Model, atau Nama Part..." 
+                    class="w-full pl-10 pr-10 py-2.5 rounded-lg text-slate-800 bg-white shadow-inner focus:outline-none focus:ring-2 focus:ring-blue-300 text-sm"
+                    disabled
+                >
+                <!-- Ikon Kaca Pembesar -->
+                <svg class="w-5 h-5 text-slate-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                </svg>
+                <!-- Tombol Reset Pencarian -->
+                <button id="clearBtn" class="hidden absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 text-sm font-bold">
+                    ✕
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Konten Utama -->
+    <main class="flex-grow max-w-6xl w-full mx-auto px-4 py-6">
+        
+        <!-- Info Jumlah Data -->
+        <div class="flex justify-between items-center mb-3 text-sm text-slate-600">
+            <span id="resultCount">Menampilkan 0 item</span>
+            <span class="text-xs text-slate-400">Klik judul kolom untuk mengurutkan</span>
+        </div>
+
+        <!-- Container Tabel Responsif -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="overflow-x-auto max-h-[72vh]">
+                <table class="w-full text-left border-collapse" id="pricelistTable">
+                    <thead class="bg-slate-100 text-slate-700 text-xs uppercase font-semibold sticky top-0 z-10 border-b border-slate-200">
+                        <tr id="tableHeader">
+                            <!-- Header kolom akan dibuat otomatis sesuai judul kolom Excel/CSV -->
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-sm" id="tableBody">
+                        <tr>
+                            <td class="p-8 text-center text-slate-400">Sedang mengambil data...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
+        Harga dapat berubah sewaktu-waktu tanpa pemberitahuan sebelumnya.
+    </footer>
+
+    <script>
+        // =========================================================================
+        // PENGATURAN SUMBER DATA (Pilih salah satu)
+        // =========================================================================
+        // OPSI 1: Gunakan file CSV lokal di folder yang sama pada GitHub Pages:
+        const DATA_SOURCE_URL = 'pricelist.csv'; 
+
+        // OPSI 2: Jika memakai Google Sheets (Publish to web -> format CSV), 
+        // ganti baris di atas dengan link CSV Google Sheets Anda, contoh:
+        // const DATA_SOURCE_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-xxxx/pub?output=csv';
+        // =========================================================================
+
+        let allData = [];
+        let headers = [];
+        let sortDirection = {};
+
+        const searchInput = document.getElementById('searchInput');
+        const clearBtn = document.getElementById('clearBtn');
+        const tableHeader = document.getElementById('tableHeader');
+        const tableBody = document.getElementById('tableBody');
+        const resultCount = document.getElementById('resultCount');
+        const statusText = document.getElementById('statusText');
+
+        // Memuat data CSV saat halaman dibuka
+        function loadData() {
+            Papa.parse(DATA_SOURCE_URL, {
+                download: true,
+                header: true,
+                skipEmptyLines: true,
+                complete: function(results) {
+                    if (results.data && results.data.length > 0) {
+                        allData = results.data;
+                        headers = results.meta.fields;
+                        
+                        renderHeaders();
+                        renderTable(allData);
+                        
+                        searchInput.disabled = false;
+                        statusText.textContent = `Total ${allData.length.toLocaleString('id-ID')} item terdaftar`;
+                    } else {
+                        showError("File data kosong atau format kolom tidak terbaca.");
+                    }
+                },
+                error: function(err) {
+                    showError("Gagal memuat file pricelist. Pastikan file 'pricelist.csv' ada atau link Google Sheets publik.");
+                    console.error(err);
+                }
+            });
+        }
+
+        // Membuat judul kolom tabel otomatis mengikuti baris pertama Excel/CSV
+        function renderHeaders() {
+            tableHeader.innerHTML = '';
+            headers.forEach((header) => {
+                const th = document.createElement('th');
+                th.className = "py-3.5 px-4 cursor-pointer hover:bg-slate-200 transition select-none whitespace-nowrap";
+                th.innerHTML = `${header} <span class="text-slate-400 ml-1">⇅</span>`;
+                th.onclick = () => sortTable(header);
+                tableHeader.appendChild(th);
+            });
+        }
+
+        // Menampilkan isi baris tabel
+        function renderTable(data) {
+            tableBody.innerHTML = '';
+            resultCount.textContent = `Menampilkan ${data.length.toLocaleString('id-ID')} dari ${allData.length.toLocaleString('id-ID')} item`;
+
+            if (data.length === 0) {
+                tableBody.innerHTML = `
+                    <tr>
+                        <td colspan="${headers.length || 1}" class="p-8 text-center text-slate-500">
+                            Part tidak ditemukan. Coba gunakan kata kunci lain.
+                        </td>
+                    </tr>`;
+                return;
+            }
+
+            // Batasi render maksimal 500 baris sekaligus agar browser HP tetap ringan jika data ribuan
+            const displayData = data.slice(0, 500);
+
+            displayData.forEach(row => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-blue-50/60 transition";
+
+                headers.forEach((header, index) => {
+                    const td = document.createElement('td');
+                    let cellValue = row[header] || '-';
+
+                    // Beri gaya tebal pada kolom pertama (biasanya Part Number)
+                    if (index === 0) {
+                        td.className = "py-3 px-4 font-semibold text-blue-700 whitespace-nowrap";
+                    } 
+                    // Jika nama kolom mengandung kata "harga" atau "price", rata kanan & tebal
+                    else if (header.toLowerCase().includes('harga') || header.toLowerCase().includes('price')) {
+                        td.className = "py-3 px-4 font-semibold text-slate-900 whitespace-nowrap";
+                    } 
+                    else {
+                        td.className = "py-3 px-4 text-slate-600";
+                    }
+
+                    td.textContent = cellValue;
+                    tr.appendChild(td);
+                });
+
+                tableBody.appendChild(tr);
+            });
+
+            if (data.length > 500) {
+                const infoRow = document.createElement('tr');
+                infoRow.innerHTML = `<td colspan="${headers.length}" class="p-3 text-center text-xs bg-amber-50 text-amber-700">Menampilkan 500 hasil teratas. Ketik kata kunci lebih spesifik di kolom pencarian untuk hasil lainnya.</td>`;
+                tableBody.appendChild(infoRow);
+            }
+        }
+
+        // Fitur pencarian instan (mendukung multi-kata, misal: "LCD X441" mencari baris yang punya keduanya)
+        searchInput.addEventListener('input', function(e) {
+            const query = e.target.value.toLowerCase().trim();
+            clearBtn.classList.toggle('hidden', query === '');
+
+            if (!query) {
+                renderTable(allData);
+                return;
+            }
+
+            const keywords = query.split(/\s+/);
+
+            const filtered = allData.filter(row => {
+                const rowText = headers.map(h => String(row[h] || '')).join(' ').toLowerCase();
+                return keywords.every(kw => rowText.includes(kw));
+            });
+
+            renderTable(filtered);
+        });
+
+        // Tombol hapus teks pencarian
+        clearBtn.addEventListener('click', () => {
+            searchInput.value = '';
+            clearBtn.classList.add('hidden');
+            renderTable(allData);
+            searchInput.focus();
+        });
+
+        // Fitur urutkan kolom (A-Z / Z-A)
+        function sortTable(column) {
+            sortDirection[column] = !sortDirection[column];
+            const isAsc = sortDirection[column];
+
+            const sorted = [...allData].sort((a, b) => {
+                const valA = String(a[column] || '').toLowerCase();
+                const valB = String(b[column] || '').toLowerCase();
+                return isAsc 
+                    ? valA.localeCompare(valB, undefined, { numeric: true }) 
+                    : valB.localeCompare(valA, undefined, { numeric: true });
+            });
+
+            allData = sorted;
+            searchInput.dispatchEvent(new Event('input'));
+        }
+
+        function showError(msg) {
+            statusText.textContent = "Terjadi kesalahan";
+            tableBody.innerHTML = `<tr><td class="p-8 text-center text-red-600 font-medium">${msg}</td></tr>`;
+        }
+
+        // Jalankan saat halaman siap
+        loadData();
+    </script>
+</body>
+</html>
